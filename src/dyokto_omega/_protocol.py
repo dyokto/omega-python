@@ -113,11 +113,26 @@ class Call(Generic[R]):
             raise ProtocolError(
                 f"{REQUEST_ID_HEADER}: sent {self.request_id!r}, got {echoed!r} back"
             )
-        try:
-            payload = json.loads(response.content)
-        except ValueError as err:
-            raise ProtocolError(f"response is not JSON: {err}") from err
-        return self.decode(payload, self.request_id or "")
+        return self.decode(loads_strict(response.content), self.request_id or "")
+
+
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in pairs:
+        # §11.5 requires I-JSON (RFC 7493), whose member names are unique.
+        # json.loads would keep the last of {"decision":false,"decision":true}.
+        if key in out:
+            raise ProtocolError(f"response has a duplicate member {key!r}")
+        out[key] = value
+    return out
+
+
+def loads_strict(content: bytes) -> object:
+    """Parse a response body as I-JSON, or raise :class:`ProtocolError`."""
+    try:
+        return json.loads(content, object_pairs_hook=_unique_keys)
+    except (ValueError, RecursionError) as err:
+        raise ProtocolError(f"response is not JSON: {err}") from err
 
 
 def _pdp_error(response: httpx.Response, request_id: str | None) -> PDPError:
@@ -125,8 +140,8 @@ def _pdp_error(response: httpx.Response, request_id: str | None) -> PDPError:
     # it as {"error": "..."}. Accept both.
     message = response.text.strip()
     try:
-        payload = json.loads(response.content)
-    except ValueError:
+        payload = loads_strict(response.content)
+    except ProtocolError:
         payload = None
     if isinstance(payload, dict) and isinstance(payload.get("error"), str):
         message = payload["error"]
@@ -240,10 +255,19 @@ def evaluations_call(
     )
 
 
+def _key(item: Subject | Resource | Action) -> tuple[str, str]:
+    if isinstance(item, Action):
+        return ("", item.name)
+    return (item.type, item.id)
+
+
 def _search_decoder(
     decode_one: Callable[[object, str], E],
     expected_type: str | None,
+    candidates: Sequence[E] | None = None,
 ) -> Callable[[object, str], SearchResult[E]]:
+    allowed = None if candidates is None else {_key(c) for c in candidates}
+
     def decode(payload: object, request_id: str) -> SearchResult[E]:
         obj = expect_object(payload, "response")
         raw = obj.get("results")
@@ -255,6 +279,11 @@ def _search_decoder(
                 # §8.3: results MUST contain only entities of the searched type.
                 if getattr(item, "type", None) != expected_type:
                     raise ProtocolError(f"response.results[{index}]: type is not {expected_type!r}")
+        if allowed is not None:
+            for index, item in enumerate(results):
+                # §8.3: a result is one of the entities searched over.
+                if _key(item) not in allowed:
+                    raise ProtocolError(f"response.results[{index}] is not one of the candidates")
         context = obj.get("context")
         if context is not None:
             context = expect_object(context, "response.context")
@@ -289,7 +318,7 @@ def subject_search_call(
         _require(endpoints.search_subject, "search_subject_endpoint"),
         body,
         request_id,
-        _search_decoder(decode_subject, subject_type),
+        _search_decoder(decode_subject, subject_type, candidates),
     )
 
 
@@ -314,7 +343,7 @@ def resource_search_call(
         _require(endpoints.search_resource, "search_resource_endpoint"),
         body,
         request_id,
-        _search_decoder(decode_resource, resource_type),
+        _search_decoder(decode_resource, resource_type, candidates),
     )
 
 
@@ -341,7 +370,7 @@ def action_search_call(
         _require(endpoints.search_action, "search_action_endpoint"),
         body,
         request_id,
-        _search_decoder(decode_action, None),
+        _search_decoder(decode_action, None, candidates),
     )
 
 
