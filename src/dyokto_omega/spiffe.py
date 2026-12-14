@@ -23,6 +23,7 @@ import httpx
 from cryptography.hazmat.primitives import serialization
 from spiffe import SpiffeId, X509Source, X509Svid
 
+from .errors import TransportError
 from .models import Subject
 
 __all__ = [
@@ -114,6 +115,13 @@ class SVIDTLSConfig:
         self._source.unsubscribe_for_updates(self._on_update)
 
 
+def _build(config: SVIDTLSConfig) -> ssl.SSLContext:
+    try:
+        return config.build()
+    except Exception as err:
+        raise TransportError(f"cannot build a TLS context from the X.509-SVID: {err}") from err
+
+
 class _RotatingTransport(httpx.BaseTransport):
     def __init__(self, config: SVIDTLSConfig, *, owns_config: bool) -> None:
         self._config = config
@@ -128,14 +136,18 @@ class _RotatingTransport(httpx.BaseTransport):
     def _transport(self) -> httpx.HTTPTransport:
         generation = self._config.generation
         with self._lock:
-            if self._current is None or generation != self._generation:
-                stale = self._retired
-                self._retired = self._current
-                self._current = httpx.HTTPTransport(verify=self._config.build())
-                self._generation = generation
-                if stale is not None:
-                    stale.close()
-            return self._current
+            if self._current is not None and generation == self._generation:
+                return self._current
+            # Build first: if the SVID cannot be loaded, the transports in
+            # use are left as they are.
+            fresh = httpx.HTTPTransport(verify=_build(self._config))
+            stale = self._retired
+            self._retired = self._current
+            self._current = fresh
+            self._generation = generation
+        if stale is not None:
+            stale.close()
+        return fresh
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         return self._transport().handle_request(request)
@@ -165,9 +177,10 @@ class _AsyncRotatingTransport(httpx.AsyncBaseTransport):
         stale: httpx.AsyncHTTPTransport | None = None
         with self._lock:
             if self._current is None or generation != self._generation:
+                fresh = httpx.AsyncHTTPTransport(verify=_build(self._config))
                 stale = self._retired
                 self._retired = self._current
-                self._current = httpx.AsyncHTTPTransport(verify=self._config.build())
+                self._current = fresh
                 self._generation = generation
             current = self._current
         if stale is not None:
