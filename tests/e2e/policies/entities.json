@@ -1,0 +1,13 @@
+[
+  {"uid": {"type": "Group", "id": "readers"}, "attrs": {}, "parents": []},
+  {"uid": {"type": "User", "id": "alice"}, "attrs": {}, "parents": [{"type": "Group", "id": "readers"}]},
+  {"uid": {"type": "User", "id": "bob"}, "attrs": {}, "parents": [{"type": "Group", "id": "readers"}]},
+  {"uid": {"type": "User", "id": "carol"}, "attrs": {}, "parents": []},
+  {"uid": {"type": "Folder", "id": "public"}, "attrs": {}, "parents": []},
+  {"uid": {"type": "Doc", "id": "a"}, "attrs": {}, "parents": [{"type": "Folder", "id": "public"}]},
+  {"uid": {"type": "Doc", "id": "b"}, "attrs": {}, "parents": [{"type": "Folder", "id": "public"}]},
+  {"uid": {"type": "Doc", "id": "secret"}, "attrs": {}, "parents": []},
+  {"uid": {"type": "Action", "id": "read"}, "attrs": {}, "parents": []},
+  {"uid": {"type": "Action", "id": "write"}, "attrs": {}, "parents": []},
+  {"uid": {"type": "Action", "id": "delete"}, "attrs": {}, "parents": []}
+]
