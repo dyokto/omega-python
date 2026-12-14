@@ -1,0 +1,78 @@
+[project]
+name = "dyokto-omega"
+version = "0.1.0"
+description = "OpenID AuthZEN 1.0 client for omega, with SPIFFE workload identity"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = [
+    # Sync and async HTTP with one API; the standard library has no async client.
+    "httpx>=0.28,<1",
+]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+spiffe = [
+    # The SPIFFE Workload API is gRPC over a Unix socket; py-spiffe already
+    # implements it, with rotation.
+    "spiffe>=0.4,<0.5",
+    # Serializes the SVID's key and chain to PEM for ssl.
+    "cryptography>=46",
+]
+
+[project.urls]
+Repository = "https://github.com/dyokto/omega-python"
+Issues = "https://github.com/dyokto/omega-python/issues"
+
+[dependency-groups]
+dev = [
+    "anyio>=4.16",
+    "mypy>=2.4",
+    "pytest>=9.2",
+    "ruff>=0.17",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.15,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PT", "ANN", "S", "A"]
+ignore = [
+    # Public methods are documented; dunder and helper docstrings would
+    # repeat the code.
+    "ANN401",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "ANN", "S105", "S106"]
+# `type` is the AuthZEN field name (§5.1).
+"src/dyokto_omega/spiffe.py" = ["A002"]
+# Narrowing asserts for mypy after an explicit check.
+"src/dyokto_omega/{client,_protocol}.py" = ["S101"]
+
+[tool.mypy]
+strict = true
+python_version = "3.10"
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["e2e: needs a running omega server and agent (see scripts/e2e.sh)"]
+addopts = "-ra --strict-markers"
+filterwarnings = [
+    "error",
+    # py-spiffe imports the deprecated DSA key type at module load.
+    "ignore:DSA is deprecated:DeprecationWarning",
+    "ignore::cryptography.utils.CryptographyDeprecationWarning",
+]
