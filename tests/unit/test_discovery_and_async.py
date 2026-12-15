@@ -133,3 +133,21 @@ async def test_async_discover(pdp: FakePDP) -> None:
     result = await client.search_subjects(READ, DOC, subject_type="user")
     assert result.results == ()
     await http.aclose()
+
+
+@pytest.mark.parametrize(
+    "url", ["http://pdp.test/access/v1/evaluation", "/access/v1/evaluation", "https:///x"]
+)
+def test_discover_refuses_a_non_https_endpoint(pdp: FakePDP, url: str) -> None:
+    # §10.1: an https PDP must not send us to a cleartext endpoint.
+    pdp.reply({**METADATA, "access_evaluation_endpoint": url})
+    with pytest.raises(ProtocolError, match="not an absolute https URL"):
+        Client.discover("https://pdp.test", http_client=_http(pdp))
+    assert len(pdp.requests) == 1
+
+
+def test_discover_requires_the_evaluation_endpoint(pdp: FakePDP) -> None:
+    metadata = {k: v for k, v in METADATA.items() if k != "access_evaluation_endpoint"}
+    pdp.reply(metadata)
+    with pytest.raises(ProtocolError, match="access_evaluation_endpoint is missing"):
+        Client.discover("https://pdp.test", http_client=_http(pdp))

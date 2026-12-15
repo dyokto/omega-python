@@ -15,6 +15,7 @@ import enum
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Generic, TypeVar
+from urllib.parse import urlsplit
 
 from .errors import ProtocolError
 
@@ -127,9 +128,21 @@ class Evaluations:
 
     decisions: tuple[Decision, ...]
     request_id: str
+    #: False when a short-circuit semantic stopped before the last entry.
+    complete: bool = True
 
     def __len__(self) -> int:
         return len(self.decisions)
+
+    def __bool__(self) -> bool:
+        # Without this, a non-empty batch is truthy even when it holds a
+        # deny. Say which question is meant: all_permitted, or per entry.
+        raise TypeError("Evaluations has no truth value; use all_permitted or index it")
+
+    @property
+    def all_permitted(self) -> bool:
+        """True only if the batch was fully evaluated and every decision is a permit."""
+        return bool(self.decisions) and self.complete and all(d.decision for d in self.decisions)
 
     def __iter__(self) -> Iterator[Decision]:
         return iter(self.decisions)
@@ -281,7 +294,9 @@ def decode_evaluations(
         for index, item in enumerate(items)
     )
     _check_semantic(decisions, requested, semantic)
-    return Evaluations(decisions=decisions, request_id=request_id)
+    return Evaluations(
+        decisions=decisions, request_id=request_id, complete=len(decisions) == requested
+    )
 
 
 def _check_semantic(
@@ -358,7 +373,17 @@ def decode_metadata(value: object) -> PDPMetadata:
     def endpoint(key: str) -> str | None:
         if key not in obj:
             return None
-        return _expect_str(obj, key, "metadata")
+        url = _expect_str(obj, key, "metadata")
+        parts = urlsplit(url)
+        # §10.1: the API is bound to HTTPS. An http endpoint advertised by
+        # https metadata would send requests and trust answers in cleartext.
+        if parts.scheme != "https" or not parts.netloc:
+            raise ProtocolError(f"metadata.{key}: {url!r} is not an absolute https URL")
+        return url
+
+    if "access_evaluation_endpoint" not in obj:
+        # §9.1.1: REQUIRED.
+        raise ProtocolError("metadata: access_evaluation_endpoint is missing")
 
     capabilities: tuple[str, ...] = ()
     if "capabilities" in obj:

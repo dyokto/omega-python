@@ -344,3 +344,69 @@ def test_unadvertised_endpoint_is_not_called(pdp: FakePDP) -> None:
 def test_client_needs_exactly_one_of_base_url_and_metadata() -> None:
     with pytest.raises(ValueError, match="exactly one"):
         Client()
+
+
+def test_duplicate_decision_member_is_refused(client: Client, pdp: FakePDP) -> None:
+    # Last-wins parsing would read this as an allow (§11.5, I-JSON).
+    pdp.reply(b'{"decision": false, "decision": true}')
+    with pytest.raises(ProtocolError, match="duplicate member 'decision'"):
+        client.evaluate(ALICE, READ, DOC)
+
+
+def test_duplicate_member_in_a_nested_object_is_refused(client: Client, pdp: FakePDP) -> None:
+    pdp.reply(b'{"evaluations": [{"decision": true, "decision": false}]}')
+    with pytest.raises(ProtocolError, match="duplicate"):
+        client.evaluate_many([Evaluation(ALICE, READ, DOC)])
+
+
+def test_deeply_nested_body_is_a_protocol_error(client: Client, pdp: FakePDP) -> None:
+    # Python <= 3.13 raises RecursionError while parsing this; 3.14 parses
+    # it. Either way it must end as a ProtocolError, never escape.
+    pdp.reply(b"[" * 100_000 + b"]" * 100_000)
+    with pytest.raises(ProtocolError):
+        client.evaluate(ALICE, READ, DOC)
+
+
+def test_a_batch_has_no_truth_value(client: Client, pdp: FakePDP) -> None:
+    pdp.reply({"evaluations": [{"decision": True}, {"decision": False}]})
+    result = client.evaluate_many([Evaluation(resource=DOC)] * 2, subject=ALICE, action=READ)
+    with pytest.raises(TypeError):
+        bool(result)
+    assert result.all_permitted is False
+
+
+def test_all_permitted_needs_every_entry(client: Client, pdp: FakePDP) -> None:
+    pdp.reply({"evaluations": [{"decision": True}, {"decision": True}]})
+    pdp.reply({"evaluations": [{"decision": True}]})
+    full = client.evaluate_many([Evaluation(resource=DOC)] * 2, subject=ALICE, action=READ)
+    assert full.all_permitted is True
+    # permit_on_first_permit stopped after one of three: not all were decided.
+    partial = client.evaluate_many(
+        [Evaluation(resource=DOC)] * 3,
+        subject=ALICE,
+        action=READ,
+        semantic=EvaluationsSemantic.PERMIT_ON_FIRST_PERMIT,
+    )
+    assert partial.complete is False
+    assert partial.all_permitted is False
+
+
+def test_iter_rejects_limit_zero(client: Client) -> None:
+    with pytest.raises(ValueError, match="at least 1"):
+        list(client.iter_actions(ALICE, DOC, limit=0))
+
+
+def test_candidate_search_result_outside_the_candidates_is_refused(
+    client: Client, pdp: FakePDP
+) -> None:
+    pdp.reply({"results": [{"type": "user", "id": "mallory"}]})
+    with pytest.raises(ProtocolError, match="not one of the candidates"):
+        client.search_subjects(READ, DOC, candidates=[ALICE])
+
+
+def test_action_search_result_outside_the_candidates_is_refused(
+    client: Client, pdp: FakePDP
+) -> None:
+    pdp.reply({"results": [{"name": "delete"}]})
+    with pytest.raises(ProtocolError, match="not one of the candidates"):
+        client.search_actions(ALICE, DOC, candidates=[READ])

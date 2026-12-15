@@ -7,6 +7,7 @@ import tempfile
 from collections.abc import Callable
 from typing import Any, cast
 
+import httpx
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
@@ -14,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from spiffe import SpiffeId, X509Source, X509Svid
 
-from dyokto_omega import Subject
+from dyokto_omega import Subject, TransportError
 from dyokto_omega.spiffe import (
     SVIDTLSConfig,
     _RotatingTransport,
@@ -112,3 +113,31 @@ def test_transport_rebuilds_after_rotation_only() -> None:
     assert transport._transport() is not second
     transport.close()
     assert fake.callbacks == []
+
+
+def test_failed_rebuild_keeps_the_transports_in_use(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeSource()
+    config = SVIDTLSConfig(as_source(fake))
+    transport = _RotatingTransport(config, owns_config=True)
+    first = transport._transport()
+    fake.rotate()
+    second = transport._transport()
+    closed: list[object] = []
+    monkeypatch.setattr(httpx.HTTPTransport, "close", lambda self: closed.append(self))
+
+    def broken() -> ssl.SSLContext:
+        raise RuntimeError("workload api down")
+
+    fake.rotate()
+    monkeypatch.setattr(config, "build", broken)
+    with pytest.raises(TransportError, match="workload api down"):
+        transport._transport()
+    assert transport._current is second
+    assert transport._retired is first
+    assert closed == []
+
+    monkeypatch.undo()
+    third = transport._transport()
+    assert transport._current is third
+    assert transport._retired is second
+    transport.close()

@@ -266,7 +266,7 @@ class Client:
                 context=context,
                 page=page,
             ),
-            Page(limit=limit),
+            _first_page(limit),
             pages_max,
         )
 
@@ -291,7 +291,7 @@ class Client:
                 context=context,
                 page=page,
             ),
-            Page(limit=limit),
+            _first_page(limit),
             pages_max,
         )
 
@@ -310,7 +310,7 @@ class Client:
             lambda page: self.search_actions(
                 subject, resource, candidates=candidates, context=context, page=page
             ),
-            Page(limit=limit),
+            _first_page(limit),
             pages_max,
         )
 
@@ -323,6 +323,14 @@ def _send(http: httpx.Client, call: protocol.Call[R]) -> R:
     except httpx.HTTPError as err:
         raise TransportError(f"{call.method} {call.url}: {err}") from err
     return call.finish(response)
+
+
+def _first_page(limit: int | None) -> Page:
+    if limit is not None and limit < 1:
+        # omega answers limit 0 with a token for the same offset, so walking
+        # it would never advance.
+        raise ValueError("limit must be at least 1 when iterating")
+    return Page(limit=limit)
 
 
 def _paginate(fetch: Callable[[Page], SearchResult[E]], first: Page, pages_max: int) -> Iterator[E]:
@@ -521,7 +529,7 @@ class AsyncClient:
                 context=context,
                 page=page,
             ),
-            Page(limit=limit),
+            _first_page(limit),
             pages_max,
         )
 
@@ -546,7 +554,7 @@ class AsyncClient:
                 context=context,
                 page=page,
             ),
-            Page(limit=limit),
+            _first_page(limit),
             pages_max,
         )
 
@@ -565,7 +573,7 @@ class AsyncClient:
             lambda page: self.search_actions(
                 subject, resource, candidates=candidates, context=context, page=page
             ),
-            Page(limit=limit),
+            _first_page(limit),
             pages_max,
         )
 
