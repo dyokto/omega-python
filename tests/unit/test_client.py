@@ -360,8 +360,10 @@ def test_duplicate_member_in_a_nested_object_is_refused(client: Client, pdp: Fak
 
 
 def test_deeply_nested_body_is_a_protocol_error(client: Client, pdp: FakePDP) -> None:
+    # Python <= 3.13 raises RecursionError while parsing this; 3.14 parses
+    # it. Either way it must end as a ProtocolError, never escape.
     pdp.reply(b"[" * 100_000 + b"]" * 100_000)
-    with pytest.raises(ProtocolError, match="not JSON"):
+    with pytest.raises(ProtocolError):
         client.evaluate(ALICE, READ, DOC)
 
 
