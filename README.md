@@ -3,6 +3,9 @@
 [![CI](https://github.com/dyokto/omega-python/actions/workflows/ci.yml/badge.svg)](https://github.com/dyokto/omega-python/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
+> [!NOTE]
+> Archived on 2026-12-17. Nobody was using it, and the work goes to [dyokto/visado](https://github.com/dyokto/visado) and [dyokto/demo](https://github.com/dyokto/demo) for now. The code still works against the omega version it was tested with. Open an issue on [dyokto/omega](https://github.com/dyokto/omega) if you need it back.
+
 A Python client for [omega](https://github.com/dyokto/omega)'s authorization API, the [OpenID AuthZEN Authorization API 1.0](https://openid.net/specs/authorization-api-1_0-final.html), with the workload's identity taken from the SPIFFE Workload API that `omega agent` serves.
 
 Status: **pre-alpha**, not published to PyPI. The API may change.
